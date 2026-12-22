@@ -42,7 +42,10 @@ async function sendEmail(data: Record<string, string>) {
 }
 
 function escape(s: string = '') {
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
+  return String(s).replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] || c
+  );
 }
 
 export const POST: APIRoute = async ({ request }) => {
@@ -57,60 +60,15 @@ export const POST: APIRoute = async ({ request }) => {
       });
     }
 
-    // run all downstream integrations in parallel, tolerant of individual failures
-    const tasks: Promise<unknown>[] = [];
-
-    // 1. Email via Resend → oliver@underlandex.com
-    tasks.push(sendEmail(data).catch(() => undefined));
-
-    // 2. Slack webhook
-    const slackUrl = import.meta.env.SLACK_WEBHOOK_URL;
-    if (slackUrl) {
-      const text =
-        `*New UnderlandEX access request*\n` +
-        `• *Name:* ${name}\n` +
-        `• *Email:* ${email}\n` +
-        `• *Company:* ${company}\n` +
-        `• *Role:* ${data.role || 'Not given'}\n` +
-        `• *Product:* ${data.product || 'Not given'}`;
-      tasks.push(
-        fetch(slackUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text }),
-        }).catch(() => undefined)
-      );
+    // The email is the only record of a request, so a failed send must reach the visitor.
+    const sent = await sendEmail(data);
+    if (!('ok' in sent)) {
+      console.error('request-access email not sent', sent);
+      return new Response(JSON.stringify({ error: 'not_sent' }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
-
-    // 3. Airtable Leads
-    const airtablePat = import.meta.env.AIRTABLE_PAT;
-    const airtableBase = import.meta.env.AIRTABLE_BASE_ID;
-    const airtableTable = import.meta.env.AIRTABLE_LEADS_TABLE || 'Leads';
-    if (airtablePat && airtableBase) {
-      tasks.push(
-        fetch(`https://api.airtable.com/v0/${airtableBase}/${encodeURIComponent(airtableTable)}`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${airtablePat}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            records: [
-              {
-                fields: {
-                  Name: name,
-                  Email: email,
-                  Company: company,
-                  Role: data.role || '',
-                  Product: data.product || '',
-                  Source: 'underlandex.com landing',
-                  'Requested At': new Date().toISOString(),
-                },
-              },
-            ],
-          }),
-        }).catch(() => undefined)
-      );
-    }
-
-    await Promise.all(tasks);
 
     return new Response(JSON.stringify({ ok: true }), {
       status: 200,

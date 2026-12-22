@@ -71,7 +71,6 @@ Once both 1 and 2 are done, in Cloudflare under `underlandex.com` zone:
 ## Post-cutover
 
 - Update Google Search Console: re-add `underlandex.com` if needed; add `app.underlandex.com` as new property.
-- Update PostHog project URL allowlist: add `app.underlandex.com`.
 - Update Resend domain: verify DNS is still correct (records aren't on the @-host).
 - Update marketing copy / external links / Twitter / LinkedIn pointing at `underlandex.com` — they continue to work, but explorer-specific deep-links (`/projects/...`, `/companies/...`) need to move to `app.underlandex.com/...`.
 
